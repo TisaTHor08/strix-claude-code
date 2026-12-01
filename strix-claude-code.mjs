@@ -23,9 +23,9 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 const argv = process.argv.slice(2);
 const sep = argv.indexOf('--');
@@ -59,6 +59,27 @@ const MAX_BODY = 32 * 1024 * 1024;
 const MAX_CALL_MS = 15 * 60 * 1000;
 const EMPTY_DIR = mkdtempSync(join(tmpdir(), 'strix-claude-code-'));
 const WINDOWS = process.platform === 'win32';
+
+// Start a program without letting a shell split or interpret its arguments (an argument with spaces, such as Strix's
+// --instruction, must arrive intact). On Windows an .exe is started directly; an npm .cmd shim needs cmd.exe, so each
+// argument is quoted for it.
+function launch(name, args, options) {
+  if (!WINDOWS) return spawn(name, args, { ...options, shell: false });
+  const dirs = (process.env.PATH ?? '').split(delimiter);
+  const find = (ext) => {
+    if (name.toLowerCase().endsWith(ext) && existsSync(name)) return name;
+    for (const d of dirs) {
+      const f = join(d, name + ext);
+      if (d && existsSync(f)) return f;
+    }
+    return null;
+  };
+  const exe = find('.exe');
+  if (exe) return spawn(exe, args, { ...options, shell: false });
+  const cmd = find('.cmd') ?? find('.bat') ?? name;
+  const quote = (a) => `"${String(a).replace(/"/g, '""')}"`;
+  return spawn([quote(cmd), ...args.map(quote)].join(' '), [], { ...options, shell: true });
+}
 
 // ---------- bounded queue of claude calls ----------
 let running = 0;
@@ -95,7 +116,7 @@ function callClaude(system, prompt, model) {
           '--no-session-persistence',
           '--system-prompt-file', file,
         ];
-        const p = spawn(CLAUDE, args, { cwd: EMPTY_DIR, shell: WINDOWS && !CLAUDE.endsWith('.exe'), windowsHide: true });
+        const p = launch(CLAUDE, args, { cwd: EMPTY_DIR, windowsHide: true });
         let out = '';
         let err = '';
         const timer = setTimeout(() => p.kill(), MAX_CALL_MS);
@@ -328,10 +349,9 @@ ${Object.entries(env)
   .join('\n')}`);
 } else {
   console.log(`[strix-claude-code] adapter on port ${port} (model ${MODEL}); starting strix ${strixArgs.join(' ')}`);
-  const strix = spawn(process.env.STRIX_BIN || 'strix', strixArgs, {
+  const strix = launch(process.env.STRIX_BIN || 'strix', strixArgs, {
     stdio: 'inherit',
     env: { ...process.env, ...env },
-    shell: WINDOWS,
   });
   const stop = (code) => {
     v4.close();
