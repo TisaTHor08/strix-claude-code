@@ -86,6 +86,9 @@ function calling (OpenAI Agents SDK, LiteLLM, LangChain…).
 - Tool calling is emulated through the prompt (Claude is very reliable at it, but it is not the native API).
 - Each request re-sends the conversation to `claude -p`; Claude Code's prompt caching keeps this efficient, but long
   scans consume your plan's usage limits like any heavy Claude Code session.
+- **Usage limits don't kill the scan**: when Claude Code reports that a limit is reached, the adapter holds the request,
+  waits for the announced reset time (or retries every 5 minutes) and carries on, for up to 6 hours
+  (`ADAPTER_MAX_WAIT_HOURS`). Strix's LLM timeouts are raised to match.
 - No image input (images are replaced by a placeholder).
 - Check that your use complies with [Anthropic's terms](https://www.anthropic.com/legal) for your plan. You are
   responsible for how you use your subscription.

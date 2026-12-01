@@ -99,7 +99,46 @@ function withSlot(task) {
   });
 }
 
-function callClaude(system, prompt, model) {
+// Claude plan usage limits (5-hour window, weekly cap) and transient overloads: instead of failing the scan, the adapter
+// holds the request, waits for the reset time announced by Claude Code (or retries every few minutes) and tries again,
+// for up to MAX_WAIT_MS. Strix just sees a slow answer (its LLM timeouts are raised accordingly).
+const MAX_WAIT_MS = Number(process.env.ADAPTER_MAX_WAIT_HOURS ?? 6) * 3600 * 1000;
+const LIMIT_RE = /usage limit|limit reached|hit your limit|rate.?limit|too many requests|\b429\b|overloaded|\b529\b/i;
+
+function resetDelay(message) {
+  // "...|1764590000" (epoch seconds) or "resets 11:50am" / "resets at 2pm" / "resets 14:30"
+  const epoch = /\|(\d{10})\b/.exec(message);
+  if (epoch) return Math.max(0, Number(epoch[1]) * 1000 - Date.now()) + 60_000;
+  const t = /resets?(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(message);
+  if (t) {
+    let h = Number(t[1]) % 24;
+    const m = Number(t[2] ?? 0);
+    if (t[3]) h = (h % 12) + (t[3].toLowerCase() === 'pm' ? 12 : 0);
+    const at = new Date();
+    at.setHours(h, m, 0, 0);
+    if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1);
+    return at.getTime() - Date.now() + 60_000;
+  }
+  return 5 * 60_000;
+}
+
+async function callClaude(system, prompt, model) {
+  const start = Date.now();
+  for (;;) {
+    try {
+      return await callClaudeOnce(system, prompt, model);
+    } catch (e) {
+      if (!LIMIT_RE.test(e.message)) throw e;
+      const wait = Math.min(resetDelay(e.message), MAX_WAIT_MS - (Date.now() - start));
+      if (wait <= 0) throw e;
+      const until = new Date(Date.now() + wait).toLocaleTimeString();
+      console.log(`[strix-claude-code] Claude limit reached (${e.message.slice(0, 120)}); waiting until ${until}`);
+      await new Promise((ok) => setTimeout(ok, wait));
+    }
+  }
+}
+
+function callClaudeOnce(system, prompt, model) {
   return withSlot(
     () =>
       new Promise((resolve, reject) => {
@@ -339,6 +378,11 @@ const env = {
   LLM_API_BASE: `http://127.0.0.1:${port}/v1`,
   LLM_API_KEY: TOKEN,
   STRIX_CONTEXT_FALLBACK_TOKENS: '200000',
+  // The adapter answers only when Claude has finished, and may hold a request until a usage limit resets.
+  LLM_TIMEOUT: String(MAX_WAIT_MS / 1000 + 1800),
+  LLM_STREAM_FIRST_EVENT_TIMEOUT: String(MAX_WAIT_MS / 1000 + 1800),
+  LLM_STREAM_IDLE_TIMEOUT: String(MAX_WAIT_MS / 1000 + 1800),
+  LLM_STREAM_TOTAL_TIMEOUT: String(MAX_WAIT_MS / 1000 + 1800),
 };
 
 if (!strixArgs) {
