@@ -1,0 +1,13 @@
+{
+  "name": "strix-claude-code",
+  "version": "1.0.0",
+  "description": "Run Strix (open-source AI penetration testing agents) with your Claude Code subscription instead of an API key: an OpenAI-compatible adapter for the Claude Code CLI.",
+  "type": "module",
+  "bin": { "strix-claude-code": "strix-claude-code.mjs" },
+  "files": ["strix-claude-code.mjs", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "keywords": ["strix", "usestrix", "claude-code", "claude", "anthropic", "pentest", "penetration-testing", "ai-security", "security-agents", "openai-compatible", "llm-proxy", "claude-subscription", "claude-max", "claude-pro", "appsec"],
+  "license": "Unlicense",
+  "repository": { "type": "git", "url": "git+https://github.com/TisaTHor08/strix-claude-code.git" },
+  "homepage": "https://github.com/TisaTHor08/strix-claude-code#readme"
+}
