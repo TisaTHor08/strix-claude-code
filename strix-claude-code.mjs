@@ -103,7 +103,8 @@ function withSlot(task) {
 // holds the request, waits for the reset time announced by Claude Code (or retries every few minutes) and tries again,
 // for up to MAX_WAIT_MS. Strix just sees a slow answer (its LLM timeouts are raised accordingly).
 const MAX_WAIT_MS = Number(process.env.ADAPTER_MAX_WAIT_HOURS ?? 6) * 3600 * 1000;
-const LIMIT_RE = /usage limit|limit reached|hit your limit|rate.?limit|too many requests|\b429\b|overloaded|\b529\b/i;
+// Claude Code wording varies ("hit your limit", "hit your 5-hour limit · resets 2:50am", "out of usage credits").
+const LIMIT_RE = /usage limit|limit reached|hit your (?:[\w-]+ )?limit|out of (?:usage )?credits|resets? (?:at )?\d|rate.?limit|too many requests|\b429\b|overloaded|\b529\b/i;
 
 function resetDelay(message) {
   // "...|1764590000" (epoch seconds) or "resets 11:50am" / "resets at 2pm" / "resets 14:30"
@@ -400,7 +401,7 @@ ${Object.entries(env)
   const stop = (code) => {
     v4.close();
     v6?.close();
-    rmSync(EMPTY_DIR, { recursive: true, force: true });
+    try { rmSync(EMPTY_DIR, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch { /* still in use: left for the OS temp cleanup */ }
     process.exit(code ?? 1);
   };
   strix.on('error', (e) => {
